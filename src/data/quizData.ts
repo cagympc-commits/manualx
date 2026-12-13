@@ -18,10 +18,14 @@ export interface QuizStep {
   highlights?: string[];
   secrecyNotice?: string;
   videoUrl?: string;
+  videoPosterUrl?: string;
+  videoFallbackUrl?: string;
   imageUrl?: string;
+  imageFallbackUrl?: string;
   imageAlt?: string;
   proofImages?: {
     url: string;
+    fallbackUrl?: string;
     alt: string;
   }[];
 }
@@ -225,7 +229,8 @@ export const QUIZ_STEPS: QuizStep[] = [
     title: 'São Cipriano e a Amarração Amorosa sem velas e sem oferendas',
     subtitle: 'Entenda por que este método funciona com discrição total antes de concluir sua avaliação.',
     type: 'info',
-    imageUrl: 'https://u.pone.rs/phjisccu.png',
+    imageUrl: '/media/manual-cipriano.png',
+    imageFallbackUrl: 'https://u.pone.rs/phjisccu.png',
     imageAlt: 'Manual São Cipriano: Amarração amorosa sem velas e sem oferendas',
     body: [
       'Enquanto você tenta conversar, explicar o que sente ou buscar atenção pelos meios comuns, a outra pessoa apenas ergue ainda mais barreiras. Quanto mais você insiste de frente, mais ela se sente no controle e se fecha no próprio orgulho.',
@@ -247,7 +252,9 @@ export const QUIZ_STEPS: QuizStep[] = [
     title: 'Assista ao vídeo antes de concluir',
     subtitle: 'Veja em poucos instantes como o Manual São Cipriano atua na prática.',
     type: 'video',
-    videoUrl: 'https://u.pone.rs/pbsvxfxp.mp4',
+    videoUrl: '/media/video-cipriano.mp4',
+    videoPosterUrl: '/media/video-poster.jpg',
+    videoFallbackUrl: 'https://u.pone.rs/pbsvxfxp.mp4',
   },
   {
     id: 'social_proof',
@@ -257,23 +264,28 @@ export const QUIZ_STEPS: QuizStep[] = [
     type: 'social_proof',
     proofImages: [
       {
-        url: 'https://u.pone.rs/wvvnsdbt.jpg',
+        url: '/media/proof-1.jpg',
+        fallbackUrl: 'https://u.pone.rs/wvvnsdbt.jpg',
         alt: 'Prova social 1 de quem adquiriu o Manual São Cipriano',
       },
       {
-        url: 'https://u.pone.rs/iatsnknu.jpg',
+        url: '/media/proof-2.jpg',
+        fallbackUrl: 'https://u.pone.rs/iatsnknu.jpg',
         alt: 'Prova social 2 de quem adquiriu o Manual São Cipriano',
       },
       {
-        url: 'https://u.pone.rs/ycxhfevy.jpg',
+        url: '/media/proof-3.jpg',
+        fallbackUrl: 'https://u.pone.rs/ycxhfevy.jpg',
         alt: 'Prova social 3 de quem adquiriu o Manual São Cipriano',
       },
       {
-        url: 'https://u.pone.rs/wizaeelr.jpg',
+        url: '/media/proof-4.jpg',
+        fallbackUrl: 'https://u.pone.rs/wizaeelr.jpg',
         alt: 'Prova social 4 de quem adquiriu o Manual São Cipriano',
       },
       {
-        url: 'https://u.pone.rs/rvnezeze.jpeg',
+        url: '/media/proof-5.jpg',
+        fallbackUrl: 'https://u.pone.rs/rvnezeze.jpeg',
         alt: 'Prova social 5 de quem adquiriu o Manual São Cipriano',
       },
     ],

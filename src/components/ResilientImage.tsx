@@ -1,8 +1,9 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Flame} from 'lucide-react';
 
 interface ResilientImageProps {
   src: string;
+  fallbackSrc?: string;
   alt: string;
   className?: string;
   fallbackTitle?: string;
@@ -10,11 +11,18 @@ interface ResilientImageProps {
 
 export function ResilientImage({
   src,
+  fallbackSrc,
   alt,
   className = '',
   fallbackTitle = 'Manual São Cipriano',
 }: ResilientImageProps) {
+  const [currentSrc, setCurrentSrc] = useState(src);
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setCurrentSrc(src);
+    setHasError(false);
+  }, [src]);
 
   if (hasError) {
     return (
@@ -33,11 +41,17 @@ export function ResilientImage({
 
   return (
     <img
-      src={src}
+      src={currentSrc}
       alt={alt}
       decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => setHasError(true)}
+      referrerPolicy={currentSrc.startsWith('http') ? 'no-referrer' : undefined}
+      onError={() => {
+        if (fallbackSrc && currentSrc !== fallbackSrc) {
+          setCurrentSrc(fallbackSrc);
+        } else {
+          setHasError(true);
+        }
+      }}
       className={className}
     />
   );

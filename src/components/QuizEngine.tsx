@@ -22,7 +22,8 @@ interface QuizEngineProps {
 
 type QuizPhase = 'questions' | 'analyzing' | 'result';
 
-const RESULT_PRODUCT_IMAGE = 'https://u.pone.rs/phjisccu.png';
+const RESULT_PRODUCT_IMAGE = '/media/manual-cipriano.png';
+const RESULT_PRODUCT_IMAGE_FALLBACK = 'https://u.pone.rs/phjisccu.png';
 const CHECKOUT_URL = 'https://ggcheckout.app/checkout/v2/Ecra56GKXfmKks3AvYDOVO';
 const INITIAL_COUNTDOWN_SECONDS = 15 * 60;
 
@@ -338,6 +339,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                 <div className="w-full">
                   <ResilientImage
                     src={currentStep.imageUrl}
+                    fallbackSrc={currentStep.imageFallbackUrl}
                     alt={currentStep.imageAlt ?? currentStep.title}
                     fallbackTitle="Manual São Cipriano"
                     className="block h-auto w-full"
@@ -419,14 +421,14 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
 
           {currentStep.type === 'video' && currentStep.videoUrl && (
             <div className="mt-5 space-y-5 sm:mt-8 sm:space-y-6">
-              <div className="overflow-hidden border border-[#DC2626]/35 bg-black">
+              <div className="mx-auto aspect-[9/16] w-full max-w-[340px] overflow-hidden border border-[#DC2626]/35 bg-black sm:max-w-[380px]">
                 {!videoError ? (
                   <video
                     key={currentStep.videoUrl}
-                    src={currentStep.videoUrl}
+                    poster={currentStep.videoPosterUrl}
                     controls
                     playsInline
-                    preload="metadata"
+                    preload="auto"
                     onTimeUpdate={(e) => {
                       const seconds = Math.floor(e.currentTarget.currentTime);
                       setVideoProgressSeconds((prev) => (seconds > prev ? seconds : prev));
@@ -438,9 +440,24 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                       setVideoProgressSeconds(40);
                       setVideoUnlocked(true);
                     }}
-                    onError={() => setVideoError(true)}
-                    className="mx-auto max-h-[65dvh] w-full bg-black object-contain sm:max-h-[520px]"
+                    className="h-full w-full bg-black object-contain"
                   >
+                    <source
+                      src={currentStep.videoUrl}
+                      type="video/mp4"
+                      onError={
+                        !currentStep.videoFallbackUrl
+                          ? () => setVideoError(true)
+                          : undefined
+                      }
+                    />
+                    {currentStep.videoFallbackUrl && (
+                      <source
+                        src={currentStep.videoFallbackUrl}
+                        type="video/mp4"
+                        onError={() => setVideoError(true)}
+                      />
+                    )}
                     Seu navegador não suporta a reprodução de vídeo.
                   </video>
                 ) : (
@@ -518,6 +535,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                         >
                           <ResilientImage
                             src={proof.url}
+                            fallbackSrc={proof.fallbackUrl}
                             alt={dupIdx === 0 ? proof.alt : ''}
                             fallbackTitle={`Relato ${idx + 1}`}
                             className="h-full w-full object-contain"
@@ -676,6 +694,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
               <div className="w-full bg-[#0A0A0D]">
                 <ResilientImage
                   src={RESULT_PRODUCT_IMAGE}
+                  fallbackSrc={RESULT_PRODUCT_IMAGE_FALLBACK}
                   alt="Manual São Cipriano"
                   fallbackTitle="Manual São Cipriano"
                   className="block h-auto w-full"

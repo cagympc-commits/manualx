@@ -1,7 +1,7 @@
 import {BookOpen} from 'lucide-react';
 import {QuizEngine} from './components/QuizEngine';
 
-const SEAL_WAX_IMAGE = '/src/assets/images/seal_crimson_wax_1797121720334.jpg';
+const SEAL_WAX_IMAGE = '/media/seal-crimson-wax.jpg';
 
 export default function App() {
   return (
