@@ -1,0 +1,6 @@
+{
+  "name": "Manual São Cipriano",
+  "description": "Quiz interativo e acesso ao Manual São Cipriano para conquistar ou reconquistar quem você deseja.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
