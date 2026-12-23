@@ -177,7 +177,7 @@ export const QUIZ_STEPS: QuizStep[] = [
     ],
     punchlineIndex: 2,
     secrecyNotice:
-      'Mantenha o seu exemplar em segredo. Não empreste, não tire foto para grupos e não comente com pessoas curiosas que você possui o Livro da Capa Preta de São Cipriano. A leitura é pessoal e reservada.',
+      'Você pode ler o Livro da Capa Preta de São Cipriano sem medo. É uma obra clássica e tradicional, organizada de forma clara e respeitosa para consulta pessoal. Não há nada de perigoso na leitura: basta abrir no seu celular e estudar cada capítulo no seu ritmo, com total tranquilidade.',
     highlights: [
       'Edição digital completa em PDF',
       'Orações, proteção e abertura de caminhos',
