@@ -10,21 +10,17 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
+  FOCUS_AREA_NOTES,
   QUIZ_STEPS,
   QuizAnswers,
   QuizOption,
 } from '../data/quizData';
 import {ResilientImage} from './ResilientImage';
 
-interface QuizEngineProps {
-  sealImageSrc: string;
-}
-
 type QuizPhase = 'questions' | 'analyzing' | 'result';
 
-const RESULT_PRODUCT_IMAGE = '/media/manual-cipriano.png';
-const RESULT_PRODUCT_IMAGE_FALLBACK = 'https://u.pone.rs/phjisccu.png';
-const CHECKOUT_URL = 'https://ggcheckout.app/checkout/v2/Ecra56GKXfmKks3AvYDOVO';
+const RESULT_BOOK_IMAGE = '/media/oferta-acesso-liberado.jpg';
+const CHECKOUT_URL = 'https://ggcheckout.app/checkout/v2/iK3ZMboxvHX69tu6QtwibN';
 const INITIAL_COUNTDOWN_SECONDS = 15 * 60;
 
 function WhatsAppIcon({className = 'h-4 w-4'}: {className?: string}) {
@@ -40,24 +36,20 @@ function WhatsAppIcon({className = 'h-4 w-4'}: {className?: string}) {
   );
 }
 
-export function QuizEngine({sealImageSrc}: QuizEngineProps) {
+export function QuizEngine() {
   const [currentStepIdx, setCurrentStepIdx] = useState(0);
   const [phase, setPhase] = useState<QuizPhase>('questions');
-  const [answers, setAnswers] = useState<QuizAnswers>({
-    userName: '',
-    targetName: '',
-  });
-  const [nameError, setNameError] = useState('');
+  const [answers, setAnswers] = useState<QuizAnswers>({});
   const [selectionError, setSelectionError] = useState('');
-  const [videoError, setVideoError] = useState(false);
-  const [videoUnlocked, setVideoUnlocked] = useState(false);
-  const [videoProgressSeconds, setVideoProgressSeconds] = useState(0);
   const [countdownSeconds, setCountdownSeconds] = useState(INITIAL_COUNTDOWN_SECONDS);
+  const [videoStarted, setVideoStarted] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const marqueeTrackRef = useRef<HTMLDivElement>(null);
-  const marqueeGroupRef = useRef<HTMLDivElement>(null);
   const hasInteractedRef = useRef(false);
+  const proofScrollRef = useRef<HTMLDivElement>(null);
+  const proofPausedRef = useRef(false);
+  const proofScrollPosRef = useRef(0);
+  const proofResumeTimeoutRef = useRef<number | null>(null);
   const currentStep = QUIZ_STEPS[currentStepIdx];
   const progressPercent = Math.round(((currentStepIdx + 1) / QUIZ_STEPS.length) * 100);
 
@@ -90,26 +82,33 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
   }, [phase]);
 
   useEffect(() => {
-    if (phase !== 'questions' || currentStep.type !== 'social_proof') {
+    if (phase !== 'questions' || currentStep.type !== 'proof') {
       return;
     }
+    const el = proofScrollRef.current;
+    if (!el) {
+      return;
+    }
+    proofScrollPosRef.current = el.scrollLeft;
+    proofPausedRef.current = false;
 
     let rafId = 0;
-    let lastTime = performance.now();
-    let offset = 0;
-    const speedPxPerSec = 70;
+    let lastTimestamp = performance.now();
+    const speedPxPerSec = 42;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-      lastTime = now;
+      const dt = Math.min((now - lastTimestamp) / 1000, 0.05);
+      lastTimestamp = now;
 
-      const loopWidth = marqueeGroupRef.current?.offsetWidth ?? 0;
-      if (loopWidth > 0 && marqueeTrackRef.current) {
-        offset += speedPxPerSec * dt;
-        if (offset >= loopWidth) {
-          offset -= loopWidth;
+      if (!proofPausedRef.current && el.scrollWidth > el.clientWidth) {
+        const halfWidth = el.scrollWidth / 2;
+        proofScrollPosRef.current += speedPxPerSec * dt;
+        if (proofScrollPosRef.current >= halfWidth) {
+          proofScrollPosRef.current -= halfWidth;
         }
-        marqueeTrackRef.current.style.transform = `translate3d(-${offset}px, 0, 0)`;
+        el.scrollLeft = proofScrollPosRef.current;
+      } else {
+        proofScrollPosRef.current = el.scrollLeft;
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -118,16 +117,37 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
     rafId = window.requestAnimationFrame(tick);
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (proofResumeTimeoutRef.current !== null) {
+        window.clearTimeout(proofResumeTimeoutRef.current);
+        proofResumeTimeoutRef.current = null;
+      }
     };
   }, [phase, currentStep.type]);
 
+  const pauseProofScroll = () => {
+    proofPausedRef.current = true;
+    if (proofResumeTimeoutRef.current !== null) {
+      window.clearTimeout(proofResumeTimeoutRef.current);
+      proofResumeTimeoutRef.current = null;
+    }
+  };
+
+  const resumeProofScrollSoon = (delayMs = 1800) => {
+    if (proofResumeTimeoutRef.current !== null) {
+      window.clearTimeout(proofResumeTimeoutRef.current);
+    }
+    proofResumeTimeoutRef.current = window.setTimeout(() => {
+      if (proofScrollRef.current) {
+        proofScrollPosRef.current = proofScrollRef.current.scrollLeft;
+      }
+      proofPausedRef.current = false;
+      proofResumeTimeoutRef.current = null;
+    }, delayMs);
+  };
+
+  const isVideoLocked = currentStep.type === 'video' && !videoStarted;
+
   const getCurrentStepSelectedId = (): string | undefined => {
-    if (currentStep.id === 'goal') {
-      return answers.goal;
-    }
-    if (currentStep.id === 'names') {
-      return undefined;
-    }
     const val = answers[currentStep.id as keyof QuizAnswers];
     return typeof val === 'string' ? val : undefined;
   };
@@ -138,20 +158,14 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
     if (currentStep.id === 'gender') {
       updated.gender = option.id as 'homem' | 'mulher';
     } else if (currentStep.id === 'goal') {
-      updated.goal = option.goalWeight;
-      updated.goalLabel = option.label;
-    } else if (currentStep.id === 'contact') {
-      updated.contact = option.id;
-    } else if (currentStep.id === 'duration') {
-      updated.duration = option.id;
-    } else if (currentStep.id === 'emotion') {
-      updated.emotion = option.id;
+      updated.goal = option.focusArea;
+    } else if (currentStep.id === 'situation') {
+      updated.situation = option.id;
     } else if (currentStep.id === 'familiarity') {
       updated.familiarity = option.id;
-    } else if (currentStep.id === 'commitment') {
-      updated.commitment = option.id;
+    } else if (currentStep.id === 'format') {
+      updated.format = option.id;
     }
-
     setAnswers(updated);
   };
 
@@ -170,25 +184,18 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
     }
   };
 
-  const handleSubmitNames = (e: React.FormEvent) => {
-    e.preventDefault();
-    const userTrimmed = answers.userName.trim();
-    const targetTrimmed = answers.targetName.trim();
-
-    if (userTrimmed.length < 2 || targetTrimmed.length < 2) {
-      setNameError('Informe pelo menos 2 letras para o seu nome e para a pessoa desejada.');
-      return;
+  const handleAdvanceStep = () => {
+    setSelectionError('');
+    if (currentStepIdx < QUIZ_STEPS.length - 1) {
+      setCurrentStepIdx((prev) => prev + 1);
+    } else {
+      setPhase('analyzing');
     }
-
-    setNameError('');
-    setCurrentStepIdx((prev) => prev + 1);
   };
 
   const handleBack = () => {
     if (currentStepIdx > 0) {
-      setNameError('');
       setSelectionError('');
-      setVideoError(false);
       setCurrentStepIdx((prev) => prev - 1);
     }
   };
@@ -197,6 +204,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
   const countdownMinutes = String(Math.floor(countdownSeconds / 60)).padStart(2, '0');
   const countdownSecs = String(countdownSeconds % 60).padStart(2, '0');
   const formattedCountdown = `${countdownMinutes}:${countdownSecs}`;
+  const selectedFocusNote = answers.goal ? FOCUS_AREA_NOTES[answers.goal] : null;
 
   return (
     <div
@@ -215,7 +223,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
               <span>Consulta Sigilosa</span>
             </div>
 
-            <span className="text-xs font-semibold text-[#DC2626] tabular-nums sm:text-sm">
+            <span className="text-xs font-semibold text-[#E5AF60] tabular-nums sm:text-sm">
               {progressPercent}%
             </span>
           </div>
@@ -229,7 +237,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
             aria-label="Progresso do questionário"
           >
             <div
-              className="h-full bg-[#DC2626] transition-transform duration-200 ease-out origin-left"
+              className="h-full origin-left bg-[#E5AF60] transition-transform duration-200 ease-out"
               style={{transform: `scaleX(${progressPercent / 100})`}}
             />
           </div>
@@ -257,14 +265,14 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => handleSelectOption(option)}
-                      className={`group flex flex-col border p-4 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] sm:p-5 ${
+                      className={`group flex flex-col border p-4 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5AF60] sm:p-5 ${
                         option.sublabel
                           ? 'min-h-[78px] justify-between sm:min-h-[92px]'
                           : 'min-h-[60px] justify-center sm:min-h-[68px]'
                       } ${
                         isSelected
-                          ? 'border-[#DC2626] bg-[#DC2626]/15'
-                          : 'border-white/10 bg-[#18181E] hover:border-[#DC2626]/60 hover:bg-[#1E1619]'
+                          ? 'border-[#E5AF60] bg-[#E5AF60]/15'
+                          : 'border-white/10 bg-[#18181E] hover:border-[#E5AF60]/60 hover:bg-[#1C170F]'
                       }`}
                     >
                       <div className="flex w-full items-center justify-between gap-3 sm:gap-4">
@@ -274,8 +282,8 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                         <span
                           className={`flex h-6 w-6 shrink-0 items-center justify-center border text-xs font-medium tabular-nums transition-colors duration-150 ${
                             isSelected
-                              ? 'border-[#DC2626] bg-[#DC2626] text-white'
-                              : 'border-white/15 text-[#A19E99] group-hover:border-[#DC2626] group-hover:text-[#F5F2EB]'
+                              ? 'border-[#E5AF60] bg-[#E5AF60] text-[#0A0A0D]'
+                              : 'border-white/15 text-[#A19E99] group-hover:border-[#E5AF60] group-hover:text-[#F5F2EB]'
                           }`}
                         >
                           {isSelected ? (
@@ -296,7 +304,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
               </div>
 
               {selectionError && (
-                <p role="alert" className="text-center text-sm font-medium text-[#F87171]">
+                <p role="alert" className="text-center text-sm font-medium text-[#F9CB81]">
                   {selectionError}
                 </p>
               )}
@@ -305,10 +313,10 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                 <button
                   type="button"
                   onClick={handleContinueChoice}
-                  className={`inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 px-10 py-3.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px] whitespace-nowrap shrink-0 ${
+                  className={`inline-flex min-h-[52px] w-full shrink-0 items-center justify-center gap-2.5 whitespace-nowrap px-10 py-3.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px] ${
                     currentSelectedId
-                      ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
-                      : 'border border-[#DC2626]/40 bg-[#1C1012] text-[#F5F2EB]/85 hover:border-[#DC2626] hover:bg-[#DC2626]/20'
+                      ? 'bg-[#E5AF60] text-[#0A0A0D] hover:bg-[#CE9C59]'
+                      : 'border border-[#E5AF60]/40 bg-[#1A150D] text-[#F5F2EB]/85 hover:border-[#E5AF60] hover:bg-[#E5AF60]/20'
                   }`}
                 >
                   Continuar
@@ -323,7 +331,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                   <button
                     type="button"
                     onClick={handleBack}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5AF60]"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Voltar
@@ -336,24 +344,23 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
           {currentStep.type === 'info' && (
             <div className="mt-5 space-y-5 sm:mt-8 sm:space-y-6">
               {currentStep.imageUrl && (
-                <div className="w-full">
+                <div className="mx-auto w-full max-w-[340px] overflow-hidden border border-[#E5AF60]/30 bg-[#0A0A0D] sm:max-w-[380px]">
                   <ResilientImage
                     src={currentStep.imageUrl}
-                    fallbackSrc={currentStep.imageFallbackUrl}
                     alt={currentStep.imageAlt ?? currentStep.title}
-                    fallbackTitle="Manual São Cipriano"
+                    fallbackTitle="Livro da Capa Preta"
                     className="block h-auto w-full"
                   />
                 </div>
               )}
 
-              <div className="space-y-4 border border-[#DC2626]/30 bg-[#160B0D] p-4 sm:space-y-5 sm:p-8">
+              <div className="space-y-4 border border-[#E5AF60]/30 bg-[#14110B] p-4 sm:space-y-5 sm:p-8">
                 <div className="space-y-3.5 sm:space-y-4">
                   {currentStep.body?.map((paragraph, idx) => (
                     <p
                       key={idx}
                       className={
-                        idx === 2
+                        idx === currentStep.punchlineIndex
                           ? 'font-display text-xl font-bold leading-snug text-white sm:text-3xl'
                           : 'text-[15px] leading-relaxed text-[#F5F2EB]/90 sm:text-base'
                       }
@@ -364,8 +371,8 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                 </div>
 
                 {currentStep.secrecyNotice && (
-                  <div className="border border-[#DC2626]/70 bg-[#220C10] p-3.5 sm:p-5">
-                    <p className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#DC2626]">
+                  <div className="border border-[#E5AF60]/60 bg-[#1F180D] p-3.5 sm:p-5">
+                    <p className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#E5AF60]">
                       <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
                       Regra obrigatória: segredo absoluto
                     </p>
@@ -383,7 +390,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                         className="flex items-start gap-2.5 border border-white/10 bg-[#0A0A0D] p-3 text-xs font-medium leading-snug text-[#F5F2EB] sm:p-3.5 sm:text-sm"
                       >
                         <Check
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]"
+                          className="mt-0.5 h-4 w-4 shrink-0 text-[#E5AF60]"
                           aria-hidden="true"
                         />
                         <span>{item}</span>
@@ -396,11 +403,8 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
               <div className="flex flex-col items-center justify-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setVideoError(false);
-                    setCurrentStepIdx((prev) => prev + 1);
-                  }}
-                  className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 bg-[#DC2626] px-10 py-3.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#B91C1C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px] whitespace-nowrap shrink-0"
+                  onClick={handleAdvanceStep}
+                  className="inline-flex min-h-[52px] w-full shrink-0 items-center justify-center gap-2.5 whitespace-nowrap bg-[#E5AF60] px-10 py-3.5 text-sm font-bold text-[#0A0A0D] transition-colors duration-150 hover:bg-[#CE9C59] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px]"
                 >
                   Continuar
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -409,7 +413,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                   <button
                     type="button"
                     onClick={handleBack}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5AF60]"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Voltar
@@ -421,81 +425,42 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
 
           {currentStep.type === 'video' && currentStep.videoUrl && (
             <div className="mt-5 space-y-5 sm:mt-8 sm:space-y-6">
-              <div className="mx-auto aspect-[9/16] w-full max-w-[340px] overflow-hidden border border-[#DC2626]/35 bg-black sm:max-w-[380px]">
-                {!videoError ? (
-                  <video
-                    key={currentStep.videoUrl}
-                    poster={currentStep.videoPosterUrl}
-                    controls
-                    playsInline
-                    preload="auto"
-                    onTimeUpdate={(e) => {
-                      const seconds = Math.floor(e.currentTarget.currentTime);
-                      setVideoProgressSeconds((prev) => (seconds > prev ? seconds : prev));
-                      if (e.currentTarget.currentTime >= 40) {
-                        setVideoUnlocked(true);
-                      }
-                    }}
-                    onEnded={() => {
-                      setVideoProgressSeconds(40);
-                      setVideoUnlocked(true);
-                    }}
-                    className="h-full w-full bg-black object-contain"
-                  >
-                    <source
-                      src={currentStep.videoUrl}
-                      type="video/mp4"
-                      onError={
-                        !currentStep.videoFallbackUrl
-                          ? () => setVideoError(true)
-                          : undefined
-                      }
-                    />
-                    {currentStep.videoFallbackUrl && (
-                      <source
-                        src={currentStep.videoFallbackUrl}
-                        type="video/mp4"
-                        onError={() => setVideoError(true)}
-                      />
-                    )}
-                    Seu navegador não suporta a reprodução de vídeo.
-                  </video>
-                ) : (
-                  <div className="flex min-h-[260px] flex-col items-center justify-center gap-4 p-8 text-center">
-                    <p className="text-sm text-[#A19E99]">
-                      Não foi possível reproduzir o vídeo diretamente neste player.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setVideoError(false)}
-                      className="min-h-[42px] border border-white/15 px-5 py-2 text-xs font-semibold text-[#F5F2EB] transition-colors hover:border-[#DC2626] hover:text-[#DC2626]"
-                    >
-                      Tentar carregar novamente
-                    </button>
-                  </div>
-                )}
+              <div className="mx-auto w-full max-w-[440px] overflow-hidden border border-[#E5AF60]/35 bg-black">
+                <video
+                  key={currentStep.videoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  poster={currentStep.videoPosterUrl}
+                  onPlay={() => setVideoStarted(true)}
+                  onPlaying={() => setVideoStarted(true)}
+                  className="block aspect-square w-full bg-black object-contain"
+                >
+                  <source src={currentStep.videoUrl} type="video/mp4" />
+                  Seu navegador não conseguiu reproduzir este vídeo.
+                </video>
               </div>
 
+              <p className="text-center text-xs text-[#A19E99]">
+                Toque no vídeo para reproduzir com som.
+              </p>
+
               <div className="flex flex-col items-center justify-center gap-3 pt-2">
-                {videoUnlocked ? (
+                {!isVideoLocked && (
                   <button
                     type="button"
-                    onClick={() => setCurrentStepIdx((prev) => prev + 1)}
-                    className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 bg-[#DC2626] px-10 py-3.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#B91C1C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px] whitespace-nowrap shrink-0"
+                    onClick={handleAdvanceStep}
+                    className="inline-flex min-h-[52px] w-full shrink-0 items-center justify-center gap-2.5 whitespace-nowrap bg-[#E5AF60] px-10 py-3.5 text-sm font-bold text-[#0A0A0D] transition-colors duration-150 hover:bg-[#CE9C59] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px]"
                   >
                     Continuar
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
-                ) : (
-                  <p className="text-center text-xs text-[#A19E99] tabular-nums">
-                    Assista ao vídeo para liberar o botão continuar ({Math.max(0, 40 - videoProgressSeconds)}s restantes).
-                  </p>
                 )}
                 {currentStepIdx > 0 && (
                   <button
                     type="button"
                     onClick={handleBack}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5AF60]"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Voltar
@@ -505,165 +470,139 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
             </div>
           )}
 
-          {currentStep.type === 'social_proof' && currentStep.proofImages && (
-            <div className="mt-5 space-y-5 sm:mt-8 sm:space-y-6">
-              <div className="relative w-full min-w-0 overflow-hidden py-1">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-0 z-10 w-4 bg-gradient-to-r from-[#111115] to-transparent sm:w-12"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0 z-10 w-4 bg-gradient-to-l from-[#111115] to-transparent sm:w-12"
-                />
+          {currentStep.type === 'contents' && currentStep.chapters && (
+            <div className="mt-5 space-y-6 sm:mt-8 sm:space-y-8">
+              <div className="divide-y divide-white/10 border-t border-b border-white/10">
+                {currentStep.chapters.map((chapter) => (
+                  <div
+                    key={chapter.code}
+                    className="grid gap-1.5 py-4 sm:grid-cols-12 sm:items-baseline sm:gap-4 sm:py-5"
+                  >
+                    <span className="font-display text-2xl font-bold text-[#E5AF60] tabular-nums sm:col-span-1">
+                      {chapter.code}.
+                    </span>
+                    <div className="sm:col-span-11">
+                      <h4 className="text-base font-semibold text-[#F5F2EB] sm:text-lg">
+                        {chapter.title}
+                      </h4>
+                      <p className="mt-1 text-sm leading-relaxed text-[#A19E99]">
+                        {chapter.description}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
 
-                <div
-                  ref={marqueeTrackRef}
-                  className="flex w-max items-stretch will-change-transform"
-                >
-                  {[0, 1].map((dupIdx) => (
+              {currentStep.bookSpecs && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {currentStep.bookSpecs.map((spec) => (
                     <div
-                      key={dupIdx}
-                      ref={dupIdx === 0 ? marqueeGroupRef : undefined}
-                      aria-hidden={dupIdx === 1}
-                      className="flex shrink-0 items-stretch gap-3 pr-3 sm:gap-4 sm:pr-4"
+                      key={spec.label}
+                      className="border border-white/10 bg-[#18181E] px-4 py-3.5 text-center"
                     >
-                      {currentStep.proofImages!.map((proof, idx) => (
-                        <div
-                          key={`${dupIdx}-${proof.url}`}
-                          className="flex h-[270px] w-[190px] shrink-0 items-center justify-center overflow-hidden border border-white/10 bg-[#0A0A0D] p-1.5 sm:h-[360px] sm:w-[260px] sm:p-2"
-                        >
-                          <ResilientImage
-                            src={proof.url}
-                            fallbackSrc={proof.fallbackUrl}
-                            alt={dupIdx === 0 ? proof.alt : ''}
-                            fallbackTitle={`Relato ${idx + 1}`}
-                            className="h-full w-full object-contain"
-                          />
-                        </div>
-                      ))}
+                      <p className="text-xs text-[#A19E99]">{spec.label}</p>
+                      <p className="mt-1 font-display text-xl font-semibold text-[#F5F2EB] tabular-nums">
+                        {spec.value}
+                      </p>
                     </div>
                   ))}
                 </div>
-              </div>
-
-              <div className="flex flex-col items-center justify-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setCurrentStepIdx((prev) => prev + 1)}
-                  className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 bg-[#DC2626] px-10 py-3.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#B91C1C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px] whitespace-nowrap shrink-0"
-                >
-                  Continuar
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-                {currentStepIdx > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleBack}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] whitespace-nowrap shrink-0"
-                  >
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                    Voltar
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {currentStep.type === 'names' && (
-            <form onSubmit={handleSubmitNames} className="mt-8 space-y-6" noValidate>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="quiz-user-name"
-                    className="mb-2 block text-sm font-medium text-[#F5F2EB]"
-                  >
-                    Seu primeiro nome
-                  </label>
-                  <input
-                    id="quiz-user-name"
-                    type="text"
-                    value={answers.userName}
-                    onChange={(e) => {
-                      setNameError('');
-                      setAnswers((prev) => ({...prev, userName: e.target.value}));
-                    }}
-                    placeholder="Ex.: Mariana"
-                    className="min-h-[48px] w-full border border-white/15 bg-[#070709] px-4 py-3 text-base text-[#F5F2EB] placeholder:text-[#A19E99]/50 focus:border-[#DC2626] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="quiz-target-name"
-                    className="mb-2 block text-sm font-medium text-[#F5F2EB]"
-                  >
-                    Nome de quem você deseja
-                  </label>
-                  <input
-                    id="quiz-target-name"
-                    type="text"
-                    value={answers.targetName}
-                    onChange={(e) => {
-                      setNameError('');
-                      setAnswers((prev) => ({...prev, targetName: e.target.value}));
-                    }}
-                    placeholder="Ex.: Lucas"
-                    className="min-h-[48px] w-full border border-white/15 bg-[#070709] px-4 py-3 text-base text-[#F5F2EB] placeholder:text-[#A19E99]/50 focus:border-[#DC2626] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {nameError && (
-                <p role="alert" className="text-center text-sm font-medium text-[#F87171]">
-                  {nameError}
-                </p>
               )}
 
               <div className="flex flex-col items-center justify-center gap-3 pt-2">
                 <button
-                  type="submit"
-                  className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 bg-[#DC2626] px-10 py-3.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#B91C1C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px] whitespace-nowrap shrink-0"
+                  type="button"
+                  onClick={handleAdvanceStep}
+                  className="inline-flex min-h-[52px] w-full shrink-0 items-center justify-center gap-2.5 whitespace-nowrap bg-[#E5AF60] px-10 py-3.5 text-sm font-bold text-[#0A0A0D] transition-colors duration-150 hover:bg-[#CE9C59] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px]"
                 >
                   Continuar
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
-                <span className="text-center text-xs text-[#A19E99]">
-                  Usado apenas para personalizar o seu relatório nesta página.
-                </span>
                 {currentStepIdx > 0 && (
                   <button
                     type="button"
                     onClick={handleBack}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5AF60]"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Voltar
                   </button>
                 )}
               </div>
-            </form>
+            </div>
+          )}
+
+          {currentStep.type === 'proof' && currentStep.proofImages && (
+            <div className="mt-5 space-y-5 sm:mt-8 sm:space-y-6">
+              <div
+                ref={proofScrollRef}
+                onMouseEnter={pauseProofScroll}
+                onMouseLeave={() => resumeProofScrollSoon(300)}
+                onTouchStart={pauseProofScroll}
+                onTouchEnd={() => resumeProofScrollSoon(2200)}
+                onPointerDown={pauseProofScroll}
+                onPointerUp={() => resumeProofScrollSoon(2200)}
+                className="flex w-full gap-3 overflow-x-auto pb-2 [scrollbar-width:none] sm:gap-4 [&::-webkit-scrollbar]:hidden"
+                aria-label="Relatos enviados no WhatsApp"
+              >
+                {[...currentStep.proofImages, ...currentStep.proofImages].map((item, idx) => (
+                  <div
+                    key={`${item.src}-${idx}`}
+                    aria-hidden={idx >= currentStep.proofImages!.length}
+                    className="h-[380px] shrink-0 overflow-hidden border border-white/15 bg-[#0A0A0D] sm:h-[440px]"
+                  >
+                    <ResilientImage
+                      src={item.src}
+                      alt={item.alt}
+                      fallbackTitle="Relato"
+                      className="block h-full w-auto select-none object-contain"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <p className="text-center text-xs text-[#A19E99]">
+                Deslize para o lado ou passe o dedo para pausar e ler cada relato.
+              </p>
+
+              <div className="flex flex-col items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={handleAdvanceStep}
+                  className="inline-flex min-h-[52px] w-full shrink-0 items-center justify-center gap-2.5 whitespace-nowrap bg-[#E5AF60] px-10 py-3.5 text-sm font-bold text-[#0A0A0D] transition-colors duration-150 hover:bg-[#CE9C59] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:w-auto sm:min-w-[240px]"
+                >
+                  Continuar
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+                {currentStepIdx > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleBack}
+                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-5 py-2 text-sm font-medium text-[#A19E99] transition-colors duration-150 hover:text-[#F5F2EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5AF60]"
+                  >
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    Voltar
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}
 
       {phase === 'analyzing' && (
         <div className="flex min-h-[340px] flex-col items-center justify-center py-12 text-center">
-          <div className="mb-6 h-16 w-16 overflow-hidden border border-[#DC2626]/40">
-            <ResilientImage
-              src={sealImageSrc}
-              alt="Selo carmesim do Manual São Cipriano"
-              className="h-full w-full object-cover"
-            />
+          <div className="mb-6 flex h-16 w-16 items-center justify-center border border-[#E5AF60]/45 bg-[#1A150D] text-[#E5AF60]">
+            <BookOpen className="h-7 w-7" aria-hidden="true" />
           </div>
           <h3 className="font-display text-3xl font-semibold text-[#F5F2EB]">
-            Estruturando seu resultado reservado
+            Liberando seu exemplar digital
           </h3>
           <p className="mt-3 max-w-md text-base text-[#A19E99]">
-            Cruzando suas respostas com os capítulos do Manual São Cipriano para indicar o protocolo mais direto.
+            Preparando a edição completa do Livro da Capa Preta de São Cipriano com a condição promocional de hoje.
           </p>
           <div className="mt-8 h-1 w-64 overflow-hidden bg-white/10">
-            <div className="h-full w-full origin-left animate-[pulse_1.1s_ease-in-out_infinite] bg-[#DC2626]" />
+            <div className="h-full w-full origin-left bg-[#E5AF60] transition-transform duration-1000" />
           </div>
         </div>
       )}
@@ -671,21 +610,21 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
       {phase === 'result' && (
         <div className="space-y-5 sm:space-y-8">
           <div className="border-b border-white/10 pb-3.5 text-center sm:pb-5">
-            <span className="text-xs font-semibold text-[#DC2626] sm:text-sm">
-              Manual São Cipriano · Condição Liberada
+            <span className="text-xs font-semibold text-[#E5AF60] sm:text-sm">
+              Livro da Capa Preta de São Cipriano · Condição Liberada
             </span>
           </div>
 
           <div className="mx-auto w-full max-w-xl">
-            <div className="overflow-hidden border border-[#DC2626]/50 bg-[#160B0D]">
-              <div className="flex items-center justify-between gap-2 bg-[#DC2626] px-4 py-2.5 text-white sm:gap-3 sm:px-5 sm:py-3">
+            <div className="overflow-hidden border border-[#E5AF60]/50 bg-[#14110B]">
+              <div className="flex items-center justify-between gap-2 bg-[#E5AF60] px-4 py-2.5 text-[#0A0A0D] sm:gap-3 sm:px-5 sm:py-3">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider sm:gap-2 sm:text-xs">
                   <Clock className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
                   Condição expira em
                 </span>
                 <span
                   aria-live="polite"
-                  className="bg-black/30 px-2.5 py-1 text-sm font-extrabold tracking-wider tabular-nums sm:text-base"
+                  className="bg-[#0A0A0D] px-2.5 py-1 text-sm font-extrabold tracking-wider text-[#F9CB81] tabular-nums sm:text-base"
                 >
                   {formattedCountdown}
                 </span>
@@ -693,40 +632,44 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
 
               <div className="w-full bg-[#0A0A0D]">
                 <ResilientImage
-                  src={RESULT_PRODUCT_IMAGE}
-                  fallbackSrc={RESULT_PRODUCT_IMAGE_FALLBACK}
-                  alt="Manual São Cipriano"
-                  fallbackTitle="Manual São Cipriano"
+                  src={RESULT_BOOK_IMAGE}
+                  alt="Livro da Capa Preta de São Cipriano"
+                  fallbackTitle="Livro da Capa Preta"
                   className="block h-auto w-full"
                 />
               </div>
 
               <div className="p-4 sm:p-7">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#DC2626] sm:text-xs">
-                    Acesso Liberado Agora · Edição Completa
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#E5AF60] sm:text-xs">
+                    Acesso Liberado Agora · Edição Digital Completa
                   </p>
                   <h4 className="mt-1 font-display text-2xl font-semibold text-[#F5F2EB] sm:text-3xl">
-                    Manual São Cipriano
+                    Livro da Capa Preta de São Cipriano
                   </h4>
+                  {selectedFocusNote && (
+                    <p className="mt-2 text-xs leading-relaxed text-[#A19E99] sm:text-sm">
+                      {selectedFocusNote}
+                    </p>
+                  )}
                 </div>
 
                 <ul className="mt-4 space-y-2 text-[13px] text-[#F5F2EB]/90 sm:mt-5 sm:space-y-2.5 sm:text-sm">
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
-                    <span>Manual completo em PDF para celular e computador</span>
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#E5AF60]" aria-hidden="true" />
+                    <span>Edição completa do Livro da Capa Preta em PDF sem cortes</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
-                    <span>Roteiro específico de 7 noites para conquista e reconquista</span>
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#E5AF60]" aria-hidden="true" />
+                    <span>Orações clássicas de proteção, firmeza espiritual e abertura de caminhos</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
-                    <span>Bônus: Chaves de Proteção e Afastamento de Rivais</span>
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#E5AF60]" aria-hidden="true" />
+                    <span>Capítulos de prosperidade, afastamento de inveja e leitura histórica</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
-                    <span>Garantia integral de 7 dias sem burocracia</span>
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#E5AF60]" aria-hidden="true" />
+                    <span>Acesso vitalício para celular e computador + 7 dias de garantia</span>
                   </li>
                 </ul>
 
@@ -753,26 +696,26 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                         : undefined
                     }
                     rel="noopener noreferrer"
-                    className="mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 bg-[#DC2626] px-4 py-3.5 text-center text-[13px] font-extrabold uppercase leading-tight tracking-wide text-white transition-colors duration-150 hover:bg-[#B91C1C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:mt-5 sm:min-h-[56px] sm:gap-2.5 sm:px-5 sm:py-4 sm:text-sm"
+                    className="mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 bg-[#E5AF60] px-4 py-3.5 text-center text-[13px] font-extrabold uppercase leading-tight tracking-wide text-[#0A0A0D] transition-colors duration-150 hover:bg-[#CE9C59] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F2EB] sm:mt-5 sm:min-h-[56px] sm:gap-2.5 sm:px-5 sm:py-4 sm:text-sm"
                   >
                     <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Quero Receber Agora por R$ 19,90</span>
                   </a>
 
-                  <div className="mt-4 border border-[#DC2626]/70 bg-[#220C10] p-3.5 text-left sm:mt-5 sm:p-5">
+                  <div className="mt-4 border border-[#E5AF60]/60 bg-[#1F180D] p-3.5 text-left sm:mt-5 sm:p-5">
                     <p className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-white sm:text-sm">
-                      <Lock className="h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
+                      <Lock className="h-4 w-4 shrink-0 text-[#E5AF60]" aria-hidden="true" />
                       Envio 100% sigiloso e imediato
                     </p>
                     <p className="mt-1.5 text-[13px] leading-relaxed text-[#F5F2EB] sm:mt-2 sm:text-sm">
-                      O material completo é enviado imediatamente pelo seu{' '}
+                      O livro completo é enviado imediatamente pelo seu{' '}
                       <span className="inline-flex items-center gap-1 font-bold text-white">
                         <WhatsAppIcon className="h-3.5 w-3.5 shrink-0 text-[#22C55E] sm:h-4 sm:w-4" />
                         WhatsApp
                       </span>{' '}
                       e pelo seu{' '}
                       <span className="inline-flex items-center gap-1 font-bold text-white">
-                        <Mail className="h-3.5 w-3.5 shrink-0 text-[#DC2626] sm:h-4 sm:w-4" aria-hidden="true" />
+                        <Mail className="h-3.5 w-3.5 shrink-0 text-[#E5AF60] sm:h-4 sm:w-4" aria-hidden="true" />
                         E-mail
                       </span>
                       , com total discrição na entrega e na fatura.
@@ -786,7 +729,7 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 border border-white/15 bg-[#0A0A0D] px-2.5 py-2 sm:gap-2.5 sm:px-3 sm:py-2.5">
-                        <Mail className="h-4 w-4 shrink-0 text-[#DC2626] sm:h-5 sm:w-5" aria-hidden="true" />
+                        <Mail className="h-4 w-4 shrink-0 text-[#E5AF60] sm:h-5 sm:w-5" aria-hidden="true" />
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-white">E-mail</p>
                           <p className="text-[11px] text-[#A19E99]">Acesso imediato</p>
@@ -797,12 +740,12 @@ export function QuizEngine({sealImageSrc}: QuizEngineProps) {
 
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs text-[#A19E99] sm:gap-4">
                     <span className="inline-flex items-center gap-1.5">
-                      <Lock className="h-3.5 w-3.5 text-[#DC2626]" aria-hidden="true" />
+                      <Lock className="h-3.5 w-3.5 text-[#E5AF60]" aria-hidden="true" />
                       Compra sigilosa
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-1.5">
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#DC2626]" aria-hidden="true" />
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#E5AF60]" aria-hidden="true" />
                       7 dias de garantia
                     </span>
                   </div>

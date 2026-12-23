@@ -1,6 +1,6 @@
 {
   "name": "Manual São Cipriano",
-  "description": "Quiz interativo e acesso ao Manual São Cipriano para conquistar ou reconquistar quem você deseja.",
+  "description": "Quiz interativo e acesso digital completo ao Livro da Capa Preta de São Cipriano com orações, proteção e abertura de caminhos.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
