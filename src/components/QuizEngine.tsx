@@ -46,12 +46,16 @@ export function QuizEngine() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const hasInteractedRef = useRef(false);
+  const [proofTapPaused, setProofTapPaused] = useState(false);
   const proofTrackRef = useRef<HTMLDivElement>(null);
   const proofGroupRef = useRef<HTMLDivElement>(null);
   const proofPausedRef = useRef(false);
+  const proofTapPausedRef = useRef(false);
   const proofOffsetRef = useRef(0);
   const proofDragStartXRef = useRef<number | null>(null);
+  const proofDragStartYRef = useRef<number | null>(null);
   const proofDragStartOffsetRef = useRef(0);
+  const proofDidDragRef = useRef(false);
   const proofResumeTimeoutRef = useRef<number | null>(null);
   const currentStep = QUIZ_STEPS[currentStepIdx];
   const progressPercent = Math.round(((currentStepIdx + 1) / QUIZ_STEPS.length) * 100);
@@ -95,6 +99,8 @@ export function QuizEngine() {
     }
 
     proofPausedRef.current = false;
+    proofTapPausedRef.current = false;
+    setProofTapPaused(false);
     proofOffsetRef.current = 0;
     track.style.transform = 'translate3d(0, 0, 0)';
 
@@ -108,7 +114,11 @@ export function QuizEngine() {
 
       const loopWidth = group.offsetWidth;
       if (loopWidth > 0) {
-        if (!proofPausedRef.current && proofDragStartXRef.current === null) {
+        if (
+          !proofPausedRef.current &&
+          !proofTapPausedRef.current &&
+          proofDragStartXRef.current === null
+        ) {
           proofOffsetRef.current += speedPxPerSec * dt;
         }
         if (proofOffsetRef.current >= loopWidth) {
@@ -126,6 +136,7 @@ export function QuizEngine() {
     return () => {
       window.cancelAnimationFrame(rafId);
       proofDragStartXRef.current = null;
+      proofDragStartYRef.current = null;
       if (proofResumeTimeoutRef.current !== null) {
         window.clearTimeout(proofResumeTimeoutRef.current);
         proofResumeTimeoutRef.current = null;
@@ -153,23 +164,62 @@ export function QuizEngine() {
 
   const handleProofPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     proofDragStartXRef.current = event.clientX;
+    proofDragStartYRef.current = event.clientY;
     proofDragStartOffsetRef.current = proofOffsetRef.current;
+    proofDidDragRef.current = false;
     pauseProofScroll();
+    if (event.pointerType === 'mouse') {
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture errors on unsupported browsers.
+      }
+    }
   };
 
   const handleProofPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (proofDragStartXRef.current === null) {
+    if (proofDragStartXRef.current === null || proofDragStartYRef.current === null) {
       return;
     }
     const deltaX = proofDragStartXRef.current - event.clientX;
-    proofOffsetRef.current = proofDragStartOffsetRef.current + deltaX;
+    const deltaY = Math.abs(event.clientY - proofDragStartYRef.current);
+    if (Math.abs(deltaX) > 6 || deltaY > 6) {
+      proofDidDragRef.current = true;
+    }
+    if (Math.abs(deltaX) > deltaY) {
+      proofOffsetRef.current = proofDragStartOffsetRef.current + deltaX;
+    }
   };
 
-  const handleProofPointerEnd = () => {
-    if (proofDragStartXRef.current !== null) {
-      proofDragStartXRef.current = null;
+  const handleProofPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const wasTap = proofDragStartXRef.current !== null && !proofDidDragRef.current;
+    proofDragStartXRef.current = null;
+    proofDragStartYRef.current = null;
+    if (event.pointerType === 'mouse') {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore release errors.
+      }
+    }
+    if (wasTap) {
+      const nextPaused = !proofTapPausedRef.current;
+      proofTapPausedRef.current = nextPaused;
+      setProofTapPaused(nextPaused);
+      proofPausedRef.current = false;
+      if (proofResumeTimeoutRef.current !== null) {
+        window.clearTimeout(proofResumeTimeoutRef.current);
+        proofResumeTimeoutRef.current = null;
+      }
+      return;
     }
     resumeProofScrollSoon(1500);
+  };
+
+  const handleProofPointerCancel = () => {
+    proofDragStartXRef.current = null;
+    proofDragStartYRef.current = null;
+    proofPausedRef.current = false;
   };
 
   const isVideoLocked = currentStep.type === 'video' && !videoStarted;
@@ -568,15 +618,15 @@ export function QuizEngine() {
                   }
                 }}
                 onPointerLeave={(event) => {
-                  if (event.pointerType === 'mouse') {
-                    handleProofPointerEnd();
+                  if (event.pointerType === 'mouse' && proofDragStartXRef.current === null) {
+                    resumeProofScrollSoon(300);
                   }
                 }}
                 onPointerDown={handleProofPointerDown}
                 onPointerMove={handleProofPointerMove}
-                onPointerUp={handleProofPointerEnd}
-                onPointerCancel={handleProofPointerEnd}
-                onTouchCancel={handleProofPointerEnd}
+                onPointerUp={handleProofPointerUp}
+                onPointerCancel={handleProofPointerCancel}
+                onTouchCancel={handleProofPointerCancel}
                 className="w-full cursor-grab overflow-hidden pb-2 select-none active:cursor-grabbing touch-pan-y"
                 aria-label="Relatos enviados no WhatsApp"
               >
@@ -624,7 +674,9 @@ export function QuizEngine() {
               </div>
 
               <p className="text-center text-xs text-[#A19E99]">
-                Segure ou arraste para o lado para pausar e ler cada relato.
+                {proofTapPaused
+                  ? 'Pausado · Toque novamente para continuar passando.'
+                  : 'Toque para pausar ou arraste para o lado para ler cada relato.'}
               </p>
 
               <div className="flex flex-col items-center justify-center gap-3 pt-2">
