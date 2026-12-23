@@ -46,9 +46,12 @@ export function QuizEngine() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const hasInteractedRef = useRef(false);
-  const proofScrollRef = useRef<HTMLDivElement>(null);
+  const proofTrackRef = useRef<HTMLDivElement>(null);
+  const proofGroupRef = useRef<HTMLDivElement>(null);
   const proofPausedRef = useRef(false);
-  const proofScrollPosRef = useRef(0);
+  const proofOffsetRef = useRef(0);
+  const proofDragStartXRef = useRef<number | null>(null);
+  const proofDragStartOffsetRef = useRef(0);
   const proofResumeTimeoutRef = useRef<number | null>(null);
   const currentStep = QUIZ_STEPS[currentStepIdx];
   const progressPercent = Math.round(((currentStepIdx + 1) / QUIZ_STEPS.length) * 100);
@@ -85,30 +88,35 @@ export function QuizEngine() {
     if (phase !== 'questions' || currentStep.type !== 'proof') {
       return;
     }
-    const el = proofScrollRef.current;
-    if (!el) {
+    const track = proofTrackRef.current;
+    const group = proofGroupRef.current;
+    if (!track || !group) {
       return;
     }
-    proofScrollPosRef.current = el.scrollLeft;
+
     proofPausedRef.current = false;
+    proofOffsetRef.current = 0;
+    track.style.transform = 'translate3d(0, 0, 0)';
 
     let rafId = 0;
     let lastTimestamp = performance.now();
-    const speedPxPerSec = 42;
+    const speedPxPerSec = 48;
 
     const tick = (now: number) => {
-      const dt = Math.min((now - lastTimestamp) / 1000, 0.05);
+      const dt = Math.min(Math.max((now - lastTimestamp) / 1000, 0), 0.05);
       lastTimestamp = now;
 
-      if (!proofPausedRef.current && el.scrollWidth > el.clientWidth) {
-        const halfWidth = el.scrollWidth / 2;
-        proofScrollPosRef.current += speedPxPerSec * dt;
-        if (proofScrollPosRef.current >= halfWidth) {
-          proofScrollPosRef.current -= halfWidth;
+      const loopWidth = group.offsetWidth;
+      if (loopWidth > 0) {
+        if (!proofPausedRef.current && proofDragStartXRef.current === null) {
+          proofOffsetRef.current += speedPxPerSec * dt;
         }
-        el.scrollLeft = proofScrollPosRef.current;
-      } else {
-        proofScrollPosRef.current = el.scrollLeft;
+        if (proofOffsetRef.current >= loopWidth) {
+          proofOffsetRef.current %= loopWidth;
+        } else if (proofOffsetRef.current < 0) {
+          proofOffsetRef.current = (proofOffsetRef.current % loopWidth) + loopWidth;
+        }
+        track.style.transform = `translate3d(-${proofOffsetRef.current}px, 0, 0)`;
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -117,6 +125,7 @@ export function QuizEngine() {
     rafId = window.requestAnimationFrame(tick);
     return () => {
       window.cancelAnimationFrame(rafId);
+      proofDragStartXRef.current = null;
       if (proofResumeTimeoutRef.current !== null) {
         window.clearTimeout(proofResumeTimeoutRef.current);
         proofResumeTimeoutRef.current = null;
@@ -132,17 +141,35 @@ export function QuizEngine() {
     }
   };
 
-  const resumeProofScrollSoon = (delayMs = 1800) => {
+  const resumeProofScrollSoon = (delayMs = 1500) => {
     if (proofResumeTimeoutRef.current !== null) {
       window.clearTimeout(proofResumeTimeoutRef.current);
     }
     proofResumeTimeoutRef.current = window.setTimeout(() => {
-      if (proofScrollRef.current) {
-        proofScrollPosRef.current = proofScrollRef.current.scrollLeft;
-      }
       proofPausedRef.current = false;
       proofResumeTimeoutRef.current = null;
     }, delayMs);
+  };
+
+  const handleProofPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    proofDragStartXRef.current = event.clientX;
+    proofDragStartOffsetRef.current = proofOffsetRef.current;
+    pauseProofScroll();
+  };
+
+  const handleProofPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (proofDragStartXRef.current === null) {
+      return;
+    }
+    const deltaX = proofDragStartXRef.current - event.clientX;
+    proofOffsetRef.current = proofDragStartOffsetRef.current + deltaX;
+  };
+
+  const handleProofPointerEnd = () => {
+    if (proofDragStartXRef.current !== null) {
+      proofDragStartXRef.current = null;
+    }
+    resumeProofScrollSoon(1500);
   };
 
   const isVideoLocked = currentStep.type === 'video' && !videoStarted;
@@ -425,7 +452,7 @@ export function QuizEngine() {
 
           {currentStep.type === 'video' && currentStep.videoUrl && (
             <div className="mt-5 space-y-5 sm:mt-8 sm:space-y-6">
-              <div className="mx-auto w-full max-w-[440px] overflow-hidden border border-[#E5AF60]/35 bg-black">
+              <div className="mx-auto w-full max-w-[440px] overflow-hidden border border-[#E5AF60]/35 bg-black md:max-w-[600px] lg:max-w-[680px]">
                 <video
                   key={currentStep.videoUrl}
                   controls
@@ -535,34 +562,69 @@ export function QuizEngine() {
           {currentStep.type === 'proof' && currentStep.proofImages && (
             <div className="mt-5 space-y-5 sm:mt-8 sm:space-y-6">
               <div
-                ref={proofScrollRef}
-                onMouseEnter={pauseProofScroll}
-                onMouseLeave={() => resumeProofScrollSoon(300)}
-                onTouchStart={pauseProofScroll}
-                onTouchEnd={() => resumeProofScrollSoon(2200)}
-                onPointerDown={pauseProofScroll}
-                onPointerUp={() => resumeProofScrollSoon(2200)}
-                className="flex w-full gap-3 overflow-x-auto pb-2 [scrollbar-width:none] sm:gap-4 [&::-webkit-scrollbar]:hidden"
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') {
+                    pauseProofScroll();
+                  }
+                }}
+                onPointerLeave={(event) => {
+                  if (event.pointerType === 'mouse') {
+                    handleProofPointerEnd();
+                  }
+                }}
+                onPointerDown={handleProofPointerDown}
+                onPointerMove={handleProofPointerMove}
+                onPointerUp={handleProofPointerEnd}
+                onPointerCancel={handleProofPointerEnd}
+                onTouchCancel={handleProofPointerEnd}
+                className="w-full cursor-grab overflow-hidden pb-2 select-none active:cursor-grabbing touch-pan-y"
                 aria-label="Relatos enviados no WhatsApp"
               >
-                {[...currentStep.proofImages, ...currentStep.proofImages].map((item, idx) => (
+                <div
+                  ref={proofTrackRef}
+                  className="flex w-max will-change-transform"
+                >
                   <div
-                    key={`${item.src}-${idx}`}
-                    aria-hidden={idx >= currentStep.proofImages!.length}
-                    className="h-[380px] shrink-0 overflow-hidden border border-white/15 bg-[#0A0A0D] sm:h-[440px]"
+                    ref={proofGroupRef}
+                    className="flex shrink-0 gap-3 pr-3 sm:gap-4 sm:pr-4"
                   >
-                    <ResilientImage
-                      src={item.src}
-                      alt={item.alt}
-                      fallbackTitle="Relato"
-                      className="block h-full w-auto select-none object-contain"
-                    />
+                    {currentStep.proofImages.map((item) => (
+                      <div
+                        key={`a-${item.src}`}
+                        className="flex h-[380px] w-[230px] shrink-0 items-center justify-center overflow-hidden border border-white/15 bg-[#0A0A0D] sm:h-[440px] sm:w-[270px]"
+                      >
+                        <ResilientImage
+                          src={item.src}
+                          alt={item.alt}
+                          fallbackTitle="Relato"
+                          className="pointer-events-none block h-full w-full select-none object-contain"
+                        />
+                      </div>
+                    ))}
                   </div>
-                ))}
+                  <div
+                    aria-hidden="true"
+                    className="flex shrink-0 gap-3 pr-3 sm:gap-4 sm:pr-4"
+                  >
+                    {currentStep.proofImages.map((item) => (
+                      <div
+                        key={`b-${item.src}`}
+                        className="flex h-[380px] w-[230px] shrink-0 items-center justify-center overflow-hidden border border-white/15 bg-[#0A0A0D] sm:h-[440px] sm:w-[270px]"
+                      >
+                        <ResilientImage
+                          src={item.src}
+                          alt=""
+                          fallbackTitle="Relato"
+                          className="pointer-events-none block h-full w-full select-none object-contain"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <p className="text-center text-xs text-[#A19E99]">
-                Deslize para o lado ou passe o dedo para pausar e ler cada relato.
+                Segure ou arraste para o lado para pausar e ler cada relato.
               </p>
 
               <div className="flex flex-col items-center justify-center gap-3 pt-2">
